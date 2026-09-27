@@ -7,12 +7,6 @@ is read by tools that are not git at all — linters, formatters,
 bundlers and search tools all honour it. This package answers what
 gitignore(5) says about a path, and it never opens a directory.
 
-**Status: NOT IMPLEMENTED — interface only.** Every function is
-declared with its full signature, but every body is a `todo()` that
-panics when called. The package is published so its design can be
-reviewed and depended on before it is implemented. Version 0.1.0 will
-be the first working release.
-
 ## What the format is
 
 A gitignore file holds one pattern per line. A blank line matches
@@ -41,9 +35,10 @@ dropped.
 The wildcards are fnmatch(3) with `FNM_PATHNAME`. `?` is one character
 and `*` is any run of characters, and neither of them crosses a `/`.
 `**` written as a whole path component crosses any number of
-components, including none. `[abc]` and `[a-z]` are character classes,
-`[!abc]` is a negated one, and `\` makes the character after it
-literal.
+components, including none, with one exception: a trailing `/**`
+matches everything inside, so `abc/**` matches `abc/x` and not `abc`
+itself. `[abc]` and `[a-z]` are character classes, `[!abc]` is a
+negated one, and `\` makes the character after it literal.
 
 Git reads patterns from four places and consults them in this order,
 the first that decides winning:
@@ -93,10 +88,8 @@ fn main() [io]
     println("source ${which}, line ${line}")
 ```
 
-Build and test with `novo pkg build` and `novo test`. Today `novo test`
-fails on purpose: every test reaches a
-`not implemented: gitignore-nv.<module>.<fn>` panic. The tests are the
-specification the implementation will have to satisfy.
+The last line prints `source 1, line 1`: the top-level file, which was
+added second, and its first line.
 
 ## What the package contains
 
@@ -148,7 +141,8 @@ subject — a linter, a test, an editor showing what a line would do.
    git never descends into an ignored directory and so never reads the
    second rule. `gimatcher.decide` checks the ancestors first and
    `gimatcher.decide_alone` does not, and the two differ exactly here.
-   gitignore(5), PATTERN FORMAT.
+   `gimatcher.should_descend` is false for an ignored directory for the
+   same reason. gitignore(5), PATTERN FORMAT.
 6. **A re-inclusion is a decision, not a shrug.** `GiIncluded` stops a
    lower-precedence source from ignoring the path. `GiUnmatched` sends
    the caller on to the next one.
@@ -157,8 +151,9 @@ subject — a linter, a test, an editor showing what a line would do.
    line, then the deepest gitignore file, upwards, then
    `info/exclude`, then the global file.
 8. **Every rule is relative to its own file's directory.** A `GiList`
-   carries that directory, and a path outside it is `GiUnmatched`. The
-   top-level file's base is `""`.
+   carries that directory, and a path outside it is `GiUnmatched`, as
+   is the directory itself. The top-level file's base is `""`, and a
+   base of `.` or with surrounding slashes is read the same way.
 9. **A `*` matches a name beginning with a dot.** A shell's does not.
    This is one flag, and getting it wrong ignores every hidden file in
    a repository or none of them.
@@ -207,41 +202,30 @@ subject — a linter, a test, an editor showing what a line would do.
 ## Tests
 
 ```bash
-novo test tests/gipattern_tests.nv   # the grammar of one line
-novo test tests/gilist_tests.nv      # one file, its base, last match wins
-novo test tests/gimatcher_tests.nv   # precedence, and the ancestor rule
+novo test tests/gipattern_tests.nv      # the grammar of one line
+novo test tests/gilist_tests.nv         # one file, its base, last match wins
+novo test tests/gimatcher_tests.nv      # precedence, and the ancestor rule
+novo test tests/differential_tests.nv   # what `git check-ignore` answered
+bash tests/coverage.sh                  # line coverage over src/
+python3 tools/check_ignore_vectors.py   # writes the differential suite again
 ```
 
-The normative source is gitignore(5), and the reference
-implementations are the Rust crate `ignore` and the Python package
-`pathspec`. The behaviour every case is checked against is what
-`git check-ignore -v` prints for the same path.
+The normative source is gitignore(5), and the behaviour every case is
+checked against is what `git check-ignore -v` prints for the same path.
+`tools/check_ignore_vectors.py` writes working trees into fresh
+repositories, asks git about every file and directory in them, and
+writes the answers into `tests/differential_tests.nv`: the decision,
+and the file and line that made it. The trees are gitignore(5)'s own
+examples and twenty-four more drawn from a seeded generator, 525 paths
+in all, including nested gitignore files, `.git/info/exclude`,
+re-inclusions under excluded directories, escapes and trailing spaces.
 
-The suite asserts that a slash in the middle anchors a pattern and a
-slash at the end does not, that a directory-only rule does not match a
-file, that the last matching line in a file wins, that a file under an
-excluded directory cannot be re-included, that a higher-precedence
-source wins outright, and that `*` reaches a name beginning with a dot.
-
-The tests compile today and fail at run, each on the
-`not implemented: gitignore-nv.<module>.<fn>` panic that is its body.
-That is the expected state of an interface release. They turn green one
-at a time as bodies land.
-
-## Implementation status
-
-| Item | Implemented |
-| --- | --- |
-| `gipattern.GiPattern`, `.GiPatternKind`, `gilist.GiList`, `.GiDecision`, `gimatcher.GiMatcher` | the types are declared |
-| `gipattern.parse`, `.kind_name`, `.is_rule`, `.has_wildcard` | no |
-| `gipattern.matches`, `.may_contain_match` | no |
-| `gipattern.glob_pattern`, `.options`, `.ignore_case` | no |
-| `gilist.parse`, `.of`, `.rules_of` | no |
-| `gilist.decide`, `.may_contain_match` | no |
-| `gilist.decision_name`, `.decision_line`, `.is_decided` | no |
-| `gimatcher.empty`, `.add`, `.case_insensitive`, `.options_of` | no |
-| `gimatcher.decide`, `.decide_alone`, `.is_ignored`, `.deciding_source`, `.matching_rules` | no |
-| `gimatcher.should_descend`, `.ancestors_of`, `.under_base` | no |
+The other suites assert that a slash in the middle anchors a pattern
+and a slash at the end does not, that a directory-only rule does not
+match a file, that the last matching line in a file wins, that a file
+under an excluded directory cannot be re-included, that a
+higher-precedence source wins outright, and that `*` reaches a name
+beginning with a dot.
 
 ## Licence
 

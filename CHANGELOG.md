@@ -5,6 +5,27 @@ All notable changes to gitignore-nv are recorded here. The format is
 package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the pre-1.0 rule that a breaking change bumps the MINOR number.
 
+## 0.1.0 — 2026-09-27
+
+The first implementation of the interface published as 0.0.1 and
+0.0.2.  `tests/differential_tests.nv` holds what `git check-ignore -v`
+answered for 525 paths in 35 working trees, gitignore(5)'s examples
+among them, and every one agrees.
+
+### Changed
+
+- `gimatcher.should_descend` answers false for every ignored directory.
+  The interface documented true for an ignored directory with a
+  re-inclusion under it, but gitignore(5) says a file under an excluded
+  directory cannot be re-included, and `decide` already answers so.
+- A trailing `/**` matches everything inside a directory and not the
+  directory itself, as gitignore(5) says.  glob-nv's `**` also matches
+  zero segments, so `gipattern.matches` excludes the directory itself.
+- A base directory of `.` is the root, and slashes around a base are
+  dropped.
+- The manifest asks for glob-nv `^0.1.4`, the release the lock already
+  named.
+
 ## 0.0.2 — 2026-09-25
 
 The package builds with novo 0.11.  Every body is still `todo()`.
