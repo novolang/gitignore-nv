@@ -1,0 +1,801 @@
+// tests/differential_tests.nv — the answers `git check-ignore` gave.
+//
+// Written by tools/check_ignore_vectors.py; do not edit by hand.  Each
+// test is one working tree: its gitignore files, deepest first, then
+// `.git/info/exclude`, and for every file and directory in it the
+// decision git reported, with the source and line that made it.  The
+// first trees are the examples of gitignore(5); the rest are drawn from
+// a seeded generator.
+//
+// Generated with git version 2.43.0.
+
+use std.test
+use std.str
+use gilist
+use gimatcher
+
+// A source: the gitignore file's path, as git names it, and its text.
+fn matcher_of(sources: [(Str, Str)]) -> gimatcher.GiMatcher
+    var m = gimatcher.empty()
+    for s in sources
+        let (name, text) = s
+        m = gimatcher.add(m, gilist.parse(base_of(name), text))
+    m
+
+// The directory a gitignore file applies to, as its path names it.
+fn base_of(name: Str) -> Str
+    if name == ".git/info/exclude" or name == ".gitignore"
+        return ""
+    str.slice(name, 0, str.len(name) - str.len("/.gitignore"))
+
+// Each case: the path, whether it is a directory, git's decision, and
+// the source and line git named ("" and 0 when nothing matched).
+fn check(sources: [(Str, Str)], cases: [(Str, Bool, Str, Str, Int)])
+    let m = matcher_of(sources)
+    for c in cases
+        let (path, is_dir, want, source, line) = c
+        let d = gimatcher.decide(m, path, is_dir)
+        test.assert_eq(gilist.decision_name(d), want)
+        test.assert_eq(gilist.decision_line(d), line)
+        let at = gimatcher.deciding_source(m, path, is_dir)
+        if source == ""
+            test.assert_eq(at, -1)
+        else
+            let (name, _) = sources[at]
+            test.assert_eq(name, source)
+
+@test
+fn test_the_hello_example() [io]
+    // the hello example
+    let sources = [(".gitignore", "hello.*\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("sub", true, "unmatched", "", 0),
+                    ("hello", false, "unmatched", "", 0),
+                    ("hello.c", false, "ignored", ".gitignore", 1),
+                    ("hello.txt", false, "ignored", ".gitignore", 1),
+                    ("sub/hello.txt", false, "ignored", ".gitignore", 1)])
+
+@test
+fn test_the_doc_frotz_examples() [io]
+    // the doc/frotz examples
+    let sources = [(".gitignore", "doc/frotz/\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("a/doc", true, "unmatched", "", 0),
+                    ("a/doc/frotz", true, "unmatched", "", 0),
+                    ("doc", true, "unmatched", "", 0),
+                    ("doc/frotz", true, "ignored", ".gitignore", 1),
+                    ("doc/frotz/x", false, "ignored", ".gitignore", 1)])
+
+@test
+fn test_the_frotz_example() [io]
+    // the frotz example
+    let sources = [(".gitignore", "frotz/\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("a/frotz", true, "ignored", ".gitignore", 1),
+                    ("frotz", true, "ignored", ".gitignore", 1),
+                    ("frotz2", false, "unmatched", "", 0)])
+
+@test
+fn test_the_foo___example() [io]
+    // the foo/* example
+    let sources = [(".gitignore", "foo/*\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("foo", true, "unmatched", "", 0),
+                    ("foo/bar", true, "ignored", ".gitignore", 1),
+                    ("foo/bar/hello.c", false, "ignored", ".gitignore", 1),
+                    ("foo/test.json", false, "ignored", ".gitignore", 1)])
+
+@test
+fn test_the_leading_double_star() [io]
+    // the leading double star
+    let sources = [(".gitignore", "**/foo\n**/foo/bar\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("a/b", true, "unmatched", "", 0),
+                    ("a/b/foo", true, "ignored", ".gitignore", 1),
+                    ("x", true, "unmatched", "", 0),
+                    ("a/b/foo/bar", false, "ignored", ".gitignore", 1),
+                    ("a/foo", false, "ignored", ".gitignore", 1),
+                    ("foo", false, "ignored", ".gitignore", 1),
+                    ("x/bar", false, "unmatched", "", 0)])
+
+@test
+fn test_the_trailing_double_star() [io]
+    // the trailing double star
+    let sources = [(".gitignore", "abc/**\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("abc", true, "unmatched", "", 0),
+                    ("abc/d", true, "ignored", ".gitignore", 1),
+                    ("x", true, "unmatched", "", 0),
+                    ("x/abc", true, "unmatched", "", 0),
+                    ("abc/d/y", false, "ignored", ".gitignore", 1),
+                    ("abc/x", false, "ignored", ".gitignore", 1),
+                    ("x/abc/z", false, "unmatched", "", 0)])
+
+@test
+fn test_the_middle_double_star() [io]
+    // the middle double star
+    let sources = [(".gitignore", "a/**/b\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("a/x", true, "unmatched", "", 0),
+                    ("a/x/y", true, "unmatched", "", 0),
+                    ("c", true, "unmatched", "", 0),
+                    ("c/a", true, "unmatched", "", 0),
+                    ("a/b", false, "ignored", ".gitignore", 1),
+                    ("a/x/b", false, "ignored", ".gitignore", 1),
+                    ("a/x/y/b", false, "ignored", ".gitignore", 1),
+                    ("c/a/b", false, "unmatched", "", 0)])
+
+@test
+fn test_everything_except_foo_bar() [io]
+    // everything except foo/bar
+    let sources = [(".gitignore", "/*\n!/foo\n/foo/*\n!/foo/bar\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("foo", true, "included", ".gitignore", 2),
+                    ("foo/bar", true, "included", ".gitignore", 4),
+                    ("foo/baz", true, "ignored", ".gitignore", 3),
+                    ("a.txt", false, "ignored", ".gitignore", 1),
+                    ("foo/bar/y", false, "unmatched", "", 0),
+                    ("foo/baz/z", false, "ignored", ".gitignore", 3),
+                    ("foo/x", false, "ignored", ".gitignore", 3)])
+
+@test
+fn test_a_re_inclusion_under_an_excluded_directory() [io]
+    // a re-inclusion under an excluded directory
+    let sources = [(".gitignore", "build/\n!build/keep.txt\n*.log\n!important.log\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("build", true, "ignored", ".gitignore", 1),
+                    ("src", true, "unmatched", "", 0),
+                    ("a.log", false, "ignored", ".gitignore", 3),
+                    ("build/keep.txt", false, "ignored", ".gitignore", 1),
+                    ("build/x.o", false, "ignored", ".gitignore", 1),
+                    ("important.log", false, "included", ".gitignore", 4),
+                    ("src/important.log", false, "included", ".gitignore", 4)])
+
+@test
+fn test_escapes_and_trailing_spaces() [io]
+    // escapes and trailing spaces
+    let sources = [(".gitignore", "\\#hash\n\\!bang\ntrail\\ \nspaced   \n# comment\n\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("!bang", false, "ignored", ".gitignore", 2),
+                    ("#hash", false, "ignored", ".gitignore", 1),
+                    ("comment", false, "unmatched", "", 0),
+                    ("spaced", false, "ignored", ".gitignore", 4),
+                    ("trail ", false, "ignored", ".gitignore", 3)])
+
+@test
+fn test_nested_files_and_precedence() [io]
+    // nested files and precedence
+    let sources = [("sub/deep/.gitignore", "*.log\n"),
+                   ("sub/.gitignore", "!keep.log\ntop.txt\n"),
+                   (".gitignore", "*.log\n/top.txt\n"),
+                   (".git/info/exclude", "secret\n")]
+    check(sources, [("sub", true, "unmatched", "", 0),
+                    ("sub/deep", true, "unmatched", "", 0),
+                    ("a.log", false, "ignored", ".gitignore", 1),
+                    ("secret", false, "ignored", ".git/info/exclude", 1),
+                    ("sub/deep/keep.log", false, "ignored", "sub/deep/.gitignore", 1),
+                    ("sub/keep.log", false, "included", "sub/.gitignore", 1),
+                    ("sub/secret", false, "ignored", ".git/info/exclude", 1),
+                    ("sub/top.txt", false, "ignored", "sub/.gitignore", 2),
+                    ("sub/x.log", false, "ignored", ".gitignore", 1),
+                    ("top.txt", false, "ignored", ".gitignore", 2)])
+
+@test
+fn test_generated_tree_1() [io]
+    // generated tree 1
+    let sources = [(".gitignore", ".env\nbuild/\n*.[oa]\n"),
+                   (".git/info/exclude", "!lib/keep.log\n")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("b", true, "unmatched", "", 0),
+                    ("b/build", true, "ignored", ".gitignore", 2),
+                    ("doc", true, "unmatched", "", 0),
+                    ("doc/lib", true, "unmatched", "", 0),
+                    ("doc/out", true, "unmatched", "", 0),
+                    ("doc/tmp", true, "unmatched", "", 0),
+                    ("out", true, "unmatched", "", 0),
+                    ("out/doc", true, "unmatched", "", 0),
+                    (".env", false, "ignored", ".gitignore", 1),
+                    ("README.md", false, "unmatched", "", 0),
+                    ("a/README.md", false, "unmatched", "", 0),
+                    ("a/a", false, "unmatched", "", 0),
+                    ("a/main.c", false, "unmatched", "", 0),
+                    ("b/build/y.c", false, "ignored", ".gitignore", 2),
+                    ("bar", false, "unmatched", "", 0),
+                    ("doc/doc", false, "unmatched", "", 0),
+                    ("doc/lib/tmp", false, "unmatched", "", 0),
+                    ("doc/out/a", false, "unmatched", "", 0),
+                    ("doc/tmp/test.json", false, "unmatched", "", 0),
+                    ("doc/tmp/y.c", false, "unmatched", "", 0),
+                    ("keep.log", false, "unmatched", "", 0),
+                    ("out/doc/doc", false, "unmatched", "", 0),
+                    ("out/doc/y.c", false, "unmatched", "", 0)])
+
+@test
+fn test_generated_tree_2() [io]
+    // generated tree 2
+    let sources = [(".gitignore", "build/\n*\n"),
+                   (".git/info/exclude", "tmp/\n?.c\n")]
+    check(sources, [("a", true, "ignored", ".gitignore", 2),
+                    ("doc", true, "ignored", ".gitignore", 2),
+                    ("doc/a", true, "ignored", ".gitignore", 2),
+                    ("lib", true, "ignored", ".gitignore", 2),
+                    ("lib/build", true, "ignored", ".gitignore", 2),
+                    ("out", true, "ignored", ".gitignore", 2),
+                    ("tmp", true, "ignored", ".gitignore", 2),
+                    ("a/a", false, "ignored", ".gitignore", 2),
+                    ("bar", false, "ignored", ".gitignore", 2),
+                    ("doc/a/lib", false, "ignored", ".gitignore", 2),
+                    ("keep.log", false, "ignored", ".gitignore", 2),
+                    ("lib/build/main.c", false, "ignored", ".gitignore", 2),
+                    ("out/foo", false, "ignored", ".gitignore", 2),
+                    ("src", false, "ignored", ".gitignore", 2),
+                    ("tmp/foo", false, "ignored", ".gitignore", 2),
+                    ("tmp/keep.log", false, "ignored", ".gitignore", 2)])
+
+@test
+fn test_generated_tree_3() [io]
+    // generated tree 3
+    let sources = [("lib/.gitignore", "!/foo\n.env\nbuild/\nb/\n"),
+                   (".gitignore", ".env\n[!a]*.json\ndoc/*\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("a/src", true, "unmatched", "", 0),
+                    ("b", true, "unmatched", "", 0),
+                    ("build", true, "unmatched", "", 0),
+                    ("build/doc", true, "unmatched", "", 0),
+                    ("doc", true, "unmatched", "", 0),
+                    ("out", true, "unmatched", "", 0),
+                    ("out/a", true, "unmatched", "", 0),
+                    ("out/doc", true, "unmatched", "", 0),
+                    ("out/lib", true, "unmatched", "", 0),
+                    ("out/src", true, "unmatched", "", 0),
+                    ("tmp", true, "unmatched", "", 0),
+                    ("tmp/tmp", true, "unmatched", "", 0),
+                    ("a/src/lib", false, "unmatched", "", 0),
+                    ("a/x.o", false, "unmatched", "", 0),
+                    ("b/b", false, "unmatched", "", 0),
+                    ("build/doc/src", false, "unmatched", "", 0),
+                    ("doc/out", false, "ignored", ".gitignore", 3),
+                    ("out/.env", false, "ignored", ".gitignore", 1),
+                    ("out/a/build", false, "unmatched", "", 0),
+                    ("out/doc/keep.log", false, "unmatched", "", 0),
+                    ("out/lib/bar", false, "unmatched", "", 0),
+                    ("out/src/.env", false, "ignored", ".gitignore", 1),
+                    ("test.json", false, "ignored", ".gitignore", 2),
+                    ("tmp/src", false, "unmatched", "", 0),
+                    ("tmp/tmp/README.md", false, "unmatched", "", 0),
+                    ("x.o", false, "unmatched", "", 0)])
+
+@test
+fn test_generated_tree_4() [io]
+    // generated tree 4
+    let sources = [("src/.gitignore", "build/\n"),
+                   (".gitignore", "?.c\n/build\n!src/\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("b", true, "unmatched", "", 0),
+                    ("lib", true, "unmatched", "", 0),
+                    ("lib/out", true, "unmatched", "", 0),
+                    ("lib/src", true, "included", ".gitignore", 3),
+                    ("src", true, "included", ".gitignore", 3),
+                    ("src/a", true, "unmatched", "", 0),
+                    ("src/doc", true, "unmatched", "", 0),
+                    ("src/src", true, "included", ".gitignore", 3),
+                    ("a/y.c", false, "ignored", ".gitignore", 1),
+                    ("b/bar", false, "unmatched", "", 0),
+                    ("lib/build", false, "unmatched", "", 0),
+                    ("lib/out/foo", false, "unmatched", "", 0),
+                    ("lib/src/lib", false, "unmatched", "", 0),
+                    ("src/.env", false, "unmatched", "", 0),
+                    ("src/a/tmp", false, "unmatched", "", 0),
+                    ("src/doc/.env", false, "unmatched", "", 0),
+                    ("src/src/out", false, "unmatched", "", 0),
+                    ("test.json", false, "unmatched", "", 0),
+                    ("x.o", false, "unmatched", "", 0),
+                    ("y.c", false, "ignored", ".gitignore", 1)])
+
+@test
+fn test_generated_tree_5() [io]
+    // generated tree 5
+    let sources = [(".gitignore", "*.[oa]\n*\n!/foo\nsrc/**/*.c\n*.log\n!lib/keep.log\n"),
+                   (".git/info/exclude", "!keep.log\n**/tmp\n")]
+    check(sources, [("b", true, "ignored", ".gitignore", 2),
+                    ("build", true, "ignored", ".gitignore", 2),
+                    ("src", true, "ignored", ".gitignore", 2),
+                    ("tmp", true, "ignored", ".gitignore", 2),
+                    ("a", false, "ignored", ".gitignore", 2),
+                    ("b/tmp", false, "ignored", ".gitignore", 2),
+                    ("build/build", false, "ignored", ".gitignore", 2),
+                    ("main.c", false, "ignored", ".gitignore", 2),
+                    ("out", false, "ignored", ".gitignore", 2),
+                    ("src/lib", false, "ignored", ".gitignore", 2),
+                    ("tmp/tmp", false, "ignored", ".gitignore", 2)])
+
+@test
+fn test_generated_tree_6() [io]
+    // generated tree 6
+    let sources = [("a/b/.gitignore", "lib/\n[!a]*.json\n"),
+                   ("lib/.gitignore", "*\n!*.md\n*.log\n*.[oa]\n"),
+                   (".gitignore", "build/\n/out/*\n*.[oa]\n!keep.log\n*.log\ndoc/*\n"),
+                   (".git/info/exclude", "tmp/\n/build\n")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("a/lib", true, "unmatched", "", 0),
+                    ("b", true, "unmatched", "", 0),
+                    ("b/b", true, "unmatched", "", 0),
+                    ("b/doc", true, "unmatched", "", 0),
+                    ("doc", true, "unmatched", "", 0),
+                    ("doc/b", true, "ignored", ".gitignore", 6),
+                    ("doc/lib", true, "ignored", ".gitignore", 6),
+                    ("out", true, "unmatched", "", 0),
+                    ("out/src", true, "ignored", ".gitignore", 2),
+                    ("src", true, "unmatched", "", 0),
+                    ("src/b", true, "unmatched", "", 0),
+                    ("a/lib/tmp", false, "unmatched", "", 0),
+                    ("b/b/foo", false, "unmatched", "", 0),
+                    ("b/doc/y.c", false, "unmatched", "", 0),
+                    ("b/run.log", false, "ignored", ".gitignore", 5),
+                    ("doc/b/x.o", false, "ignored", ".gitignore", 6),
+                    ("doc/lib/test.json", false, "ignored", ".gitignore", 6),
+                    ("foo", false, "unmatched", "", 0),
+                    ("out/src/run.log", false, "ignored", ".gitignore", 2),
+                    ("src/b/.env", false, "unmatched", "", 0),
+                    ("src/main.c", false, "unmatched", "", 0)])
+
+@test
+fn test_generated_tree_7() [io]
+    // generated tree 7
+    let sources = [(".gitignore", "doc/*\n!src/\n!/foo\n!keep.log\n"),
+                   (".git/info/exclude", "/build\n*\n")]
+    check(sources, [("doc", true, "ignored", ".git/info/exclude", 2),
+                    ("doc/a", true, "ignored", ".git/info/exclude", 2),
+                    ("out", true, "ignored", ".git/info/exclude", 2),
+                    ("out/a", true, "ignored", ".git/info/exclude", 2),
+                    ("b", false, "ignored", ".git/info/exclude", 2),
+                    ("bar", false, "ignored", ".git/info/exclude", 2),
+                    ("build", false, "ignored", ".git/info/exclude", 2),
+                    ("doc/a/build", false, "ignored", ".git/info/exclude", 2),
+                    ("out/a/doc", false, "ignored", ".git/info/exclude", 2),
+                    ("out/a/tmp", false, "ignored", ".git/info/exclude", 2),
+                    ("out/build", false, "ignored", ".git/info/exclude", 2),
+                    ("y.c", false, "ignored", ".git/info/exclude", 2)])
+
+@test
+fn test_generated_tree_8() [io]
+    // generated tree 8
+    let sources = [(".gitignore", "*\n!src/\ndoc/*\n"),
+                   (".git/info/exclude", "!keep.log\nbuild/\n")]
+    check(sources, [("a", true, "ignored", ".gitignore", 1),
+                    ("a/tmp", true, "ignored", ".gitignore", 1),
+                    ("b", true, "ignored", ".gitignore", 1),
+                    ("doc", true, "ignored", ".gitignore", 1),
+                    ("doc/out", true, "ignored", ".gitignore", 1),
+                    ("out", true, "ignored", ".gitignore", 1),
+                    ("src", true, "included", ".gitignore", 2),
+                    ("src/out", true, "ignored", ".gitignore", 1),
+                    ("README.md", false, "ignored", ".gitignore", 1),
+                    ("a/tmp/test.json", false, "ignored", ".gitignore", 1),
+                    ("b/x.o", false, "ignored", ".gitignore", 1),
+                    ("build", false, "ignored", ".gitignore", 1),
+                    ("doc/a", false, "ignored", ".gitignore", 1),
+                    ("doc/out/build", false, "ignored", ".gitignore", 1),
+                    ("foo", false, "ignored", ".gitignore", 1),
+                    ("out/doc", false, "ignored", ".gitignore", 1),
+                    ("out/test.json", false, "ignored", ".gitignore", 1),
+                    ("src/out/test.json", false, "ignored", ".gitignore", 1)])
+
+@test
+fn test_generated_tree_9() [io]
+    // generated tree 9
+    let sources = [("a/.gitignore", "[!a]*.json\nb/\n**/b/*.o\n"),
+                   (".gitignore", "b/\n*\n*.[oa]\ndoc/*\n**/tmp\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("a", true, "ignored", ".gitignore", 2),
+                    ("b", true, "ignored", ".gitignore", 2),
+                    ("b/a", true, "ignored", ".gitignore", 2),
+                    ("b/out", true, "ignored", ".gitignore", 2),
+                    ("build", true, "ignored", ".gitignore", 2),
+                    ("doc", true, "ignored", ".gitignore", 2),
+                    ("lib", true, "ignored", ".gitignore", 2),
+                    ("out", true, "ignored", ".gitignore", 2),
+                    ("out/b", true, "ignored", ".gitignore", 2),
+                    ("out/build", true, "ignored", ".gitignore", 2),
+                    (".env", false, "ignored", ".gitignore", 2),
+                    ("README.md", false, "ignored", ".gitignore", 2),
+                    ("a/README.md", false, "ignored", ".gitignore", 2),
+                    ("b/a/doc", false, "ignored", ".gitignore", 2),
+                    ("b/out/doc", false, "ignored", ".gitignore", 2),
+                    ("build/a", false, "ignored", ".gitignore", 2),
+                    ("doc/tmp", false, "ignored", ".gitignore", 2),
+                    ("lib/b", false, "ignored", ".gitignore", 2),
+                    ("main.c", false, "ignored", ".gitignore", 2),
+                    ("out/b/x.o", false, "ignored", ".gitignore", 2),
+                    ("out/build/lib", false, "ignored", ".gitignore", 2),
+                    ("src", false, "ignored", ".gitignore", 2)])
+
+@test
+fn test_generated_tree_10() [io]
+    // generated tree 10
+    let sources = [("a/b/.gitignore", "!/foo\n**/tmp\n!keep.log\n"),
+                   (".gitignore", "!keep.log\nlib/\n/out/*\n.env\n*.log\na/**/b\n"),
+                   (".git/info/exclude", "/out/*\n!*.md\n")]
+    check(sources, [("doc", true, "unmatched", "", 0),
+                    ("out", true, "unmatched", "", 0),
+                    ("out/a", true, "ignored", ".gitignore", 3),
+                    ("src", true, "unmatched", "", 0),
+                    ("src/lib", true, "ignored", ".gitignore", 2),
+                    ("src/tmp", true, "unmatched", "", 0),
+                    (".env", false, "ignored", ".gitignore", 4),
+                    ("doc/main.c", false, "unmatched", "", 0),
+                    ("out/a/a", false, "ignored", ".gitignore", 3),
+                    ("out/y.c", false, "ignored", ".gitignore", 3),
+                    ("run.log", false, "ignored", ".gitignore", 5),
+                    ("src/lib/src", false, "ignored", ".gitignore", 2),
+                    ("src/tmp/lib", false, "unmatched", "", 0)])
+
+@test
+fn test_generated_tree_11() [io]
+    // generated tree 11
+    let sources = [(".gitignore", "[!a]*.json\n!lib/keep.log\nsrc/**/*.c\n.env\na/**/b\n"),
+                   (".git/info/exclude", "/out/*\n!/foo\n")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("a/out", true, "unmatched", "", 0),
+                    ("build", true, "unmatched", "", 0),
+                    ("build/a", true, "unmatched", "", 0),
+                    ("doc", true, "unmatched", "", 0),
+                    ("doc/doc", true, "unmatched", "", 0),
+                    ("lib", true, "unmatched", "", 0),
+                    ("a/build", false, "unmatched", "", 0),
+                    ("a/out/main.c", false, "unmatched", "", 0),
+                    ("b", false, "unmatched", "", 0),
+                    ("build/a/foo", false, "unmatched", "", 0),
+                    ("build/build", false, "unmatched", "", 0),
+                    ("doc/doc/y.c", false, "unmatched", "", 0),
+                    ("lib/main.c", false, "unmatched", "", 0),
+                    ("main.c", false, "unmatched", "", 0),
+                    ("out", false, "unmatched", "", 0)])
+
+@test
+fn test_generated_tree_12() [io]
+    // generated tree 12
+    let sources = [("a/.gitignore", "/out/*\n*.[oa]\n!/foo\n"),
+                   (".gitignore", "*.[oa]\ntmp/\nsrc/**/*.c\n*\ndoc/*\n"),
+                   (".git/info/exclude", "**/b/*.o\n")]
+    check(sources, [("a", true, "ignored", ".gitignore", 4),
+                    ("a/build", true, "ignored", ".gitignore", 4),
+                    ("b", true, "ignored", ".gitignore", 4),
+                    ("build", true, "ignored", ".gitignore", 4),
+                    ("build/b", true, "ignored", ".gitignore", 4),
+                    ("doc", true, "ignored", ".gitignore", 4),
+                    ("doc/b", true, "ignored", ".gitignore", 4),
+                    ("lib", true, "ignored", ".gitignore", 4),
+                    ("lib/out", true, "ignored", ".gitignore", 4),
+                    ("a/build/main.c", false, "ignored", ".gitignore", 4),
+                    ("b/.env", false, "ignored", ".gitignore", 4),
+                    ("bar", false, "ignored", ".gitignore", 4),
+                    ("build/b/README.md", false, "ignored", ".gitignore", 4),
+                    ("build/keep.log", false, "ignored", ".gitignore", 4),
+                    ("doc/b/.env", false, "ignored", ".gitignore", 4),
+                    ("doc/b/foo", false, "ignored", ".gitignore", 4),
+                    ("lib/out/build", false, "ignored", ".gitignore", 4)])
+
+@test
+fn test_generated_tree_13() [io]
+    // generated tree 13
+    let sources = [(".gitignore", "?.c\ntmp/\n**/tmp\n!/foo\n"),
+                   (".git/info/exclude", "doc/*\nfoo/**\n")]
+    check(sources, [("build", true, "unmatched", "", 0),
+                    ("doc", true, "unmatched", "", 0),
+                    ("doc/src", true, "ignored", ".git/info/exclude", 1),
+                    ("lib", true, "unmatched", "", 0),
+                    ("lib/b", true, "unmatched", "", 0),
+                    ("out", true, "unmatched", "", 0),
+                    ("out/lib", true, "unmatched", "", 0),
+                    ("src", true, "unmatched", "", 0),
+                    ("src/tmp", true, "ignored", ".gitignore", 3),
+                    ("tmp", true, "ignored", ".gitignore", 3),
+                    ("build/a", false, "unmatched", "", 0),
+                    ("build/build", false, "unmatched", "", 0),
+                    ("doc/src/a", false, "ignored", ".git/info/exclude", 1),
+                    ("doc/test.json", false, "ignored", ".git/info/exclude", 1),
+                    ("lib/b/run.log", false, "unmatched", "", 0),
+                    ("out/lib/.env", false, "unmatched", "", 0),
+                    ("src/tmp/bar", false, "ignored", ".gitignore", 3),
+                    ("tmp/.env", false, "ignored", ".gitignore", 3),
+                    ("x.o", false, "unmatched", "", 0)])
+
+@test
+fn test_generated_tree_14() [io]
+    // generated tree 14
+    let sources = [("a/.gitignore", "?.c\n!lib/keep.log\ntmp/\n!src/\n"),
+                   ("lib/.gitignore", "*.[oa]\n?.c\n"),
+                   (".gitignore", "b/\n**/b/*.o\n"),
+                   (".git/info/exclude", "/build\n")]
+    check(sources, [("b", true, "ignored", ".gitignore", 1),
+                    ("b/b", true, "ignored", ".gitignore", 1),
+                    ("b/lib", true, "ignored", ".gitignore", 1),
+                    ("build", true, "ignored", ".git/info/exclude", 1),
+                    ("build/build", true, "ignored", ".git/info/exclude", 1),
+                    ("doc", true, "unmatched", "", 0),
+                    ("doc/src", true, "unmatched", "", 0),
+                    ("doc/tmp", true, "unmatched", "", 0),
+                    ("src", true, "unmatched", "", 0),
+                    ("src/build", true, "unmatched", "", 0),
+                    ("tmp", true, "unmatched", "", 0),
+                    ("b/b/keep.log", false, "ignored", ".gitignore", 1),
+                    ("b/lib/lib", false, "ignored", ".gitignore", 1),
+                    ("build/build/bar", false, "ignored", ".git/info/exclude", 1),
+                    ("doc/README.md", false, "unmatched", "", 0),
+                    ("doc/src/main.c", false, "unmatched", "", 0),
+                    ("doc/tmp/y.c", false, "unmatched", "", 0),
+                    ("keep.log", false, "unmatched", "", 0),
+                    ("src/build/a", false, "unmatched", "", 0),
+                    ("src/run.log", false, "unmatched", "", 0),
+                    ("test.json", false, "unmatched", "", 0),
+                    ("tmp/doc", false, "unmatched", "", 0)])
+
+@test
+fn test_generated_tree_15() [io]
+    // generated tree 15
+    let sources = [(".gitignore", "*.log\nsrc/**/*.c\n!keep.log\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("doc", true, "unmatched", "", 0),
+                    ("lib", true, "unmatched", "", 0),
+                    ("lib/doc", true, "unmatched", "", 0),
+                    ("out", true, "unmatched", "", 0),
+                    ("tmp", true, "unmatched", "", 0),
+                    ("tmp/out", true, "unmatched", "", 0),
+                    ("doc/out", false, "unmatched", "", 0),
+                    ("lib/doc/doc", false, "unmatched", "", 0),
+                    ("lib/tmp", false, "unmatched", "", 0),
+                    ("out/tmp", false, "unmatched", "", 0),
+                    ("out/x.o", false, "unmatched", "", 0),
+                    ("src", false, "unmatched", "", 0),
+                    ("tmp/out/test.json", false, "unmatched", "", 0),
+                    ("tmp/run.log", false, "ignored", ".gitignore", 1)])
+
+@test
+fn test_generated_tree_16() [io]
+    // generated tree 16
+    let sources = [("a/.gitignore", "tmp/\n**/b/*.o\n*.[oa]\nfoo/**\n"),
+                   (".gitignore", "/out/*\n?.c\nlib/\nfoo/**\n"),
+                   (".git/info/exclude", "foo/**\n*.log\n")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("a/tmp", true, "ignored", "a/.gitignore", 1),
+                    ("b", true, "unmatched", "", 0),
+                    ("build", true, "unmatched", "", 0),
+                    ("build/src", true, "unmatched", "", 0),
+                    ("lib", true, "ignored", ".gitignore", 3),
+                    ("lib/doc", true, "ignored", ".gitignore", 3),
+                    ("out", true, "unmatched", "", 0),
+                    ("src", true, "unmatched", "", 0),
+                    ("src/a", true, "unmatched", "", 0),
+                    ("src/doc", true, "unmatched", "", 0),
+                    ("a/tmp/main.c", false, "ignored", "a/.gitignore", 1),
+                    ("b/a", false, "unmatched", "", 0),
+                    ("build/src/b", false, "unmatched", "", 0),
+                    ("lib/doc/test.json", false, "ignored", ".gitignore", 3),
+                    ("lib/src", false, "ignored", ".gitignore", 3),
+                    ("out/foo", false, "ignored", ".gitignore", 1),
+                    ("run.log", false, "ignored", ".git/info/exclude", 2),
+                    ("src/.env", false, "unmatched", "", 0),
+                    ("src/a/src", false, "unmatched", "", 0),
+                    ("src/a/tmp", false, "unmatched", "", 0),
+                    ("src/doc/y.c", false, "ignored", ".gitignore", 2),
+                    ("y.c", false, "ignored", ".gitignore", 2)])
+
+@test
+fn test_generated_tree_17() [io]
+    // generated tree 17
+    let sources = [("doc/.gitignore", "*.log\n"),
+                   ("src/.gitignore", "lib/\n*.[oa]\nsrc/**/*.c\n!*.md\n"),
+                   (".gitignore", "lib/\n?.c\n*\ntmp/\n**/tmp\n[!a]*.json\n"),
+                   (".git/info/exclude", "tmp/\n!src/\n")]
+    check(sources, [("a", true, "ignored", ".gitignore", 3),
+                    ("a/build", true, "ignored", ".gitignore", 3),
+                    ("doc", true, "ignored", ".gitignore", 3),
+                    ("doc/lib", true, "ignored", ".gitignore", 3),
+                    ("lib", true, "ignored", ".gitignore", 3),
+                    ("lib/a", true, "ignored", ".gitignore", 3),
+                    ("out", true, "ignored", ".gitignore", 3),
+                    ("tmp", true, "ignored", ".gitignore", 5),
+                    ("tmp/build", true, "ignored", ".gitignore", 5),
+                    ("a/README.md", false, "ignored", ".gitignore", 3),
+                    ("a/build/out", false, "ignored", ".gitignore", 3),
+                    ("a/run.log", false, "ignored", ".gitignore", 3),
+                    ("bar", false, "ignored", ".gitignore", 3),
+                    ("build", false, "ignored", ".gitignore", 3),
+                    ("doc/lib/bar", false, "ignored", ".gitignore", 3),
+                    ("lib/a/.env", false, "ignored", ".gitignore", 3),
+                    ("out/build", false, "ignored", ".gitignore", 3),
+                    ("test.json", false, "ignored", ".gitignore", 6),
+                    ("tmp/build/.env", false, "ignored", ".gitignore", 5)])
+
+@test
+fn test_generated_tree_18() [io]
+    // generated tree 18
+    let sources = [("src/.gitignore", "/out/*\n!/foo\n"),
+                   (".gitignore", "/build\ntmp/\n!lib/keep.log\n"),
+                   (".git/info/exclude", "**/tmp\n")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("b", true, "unmatched", "", 0),
+                    ("b/lib", true, "unmatched", "", 0),
+                    ("build", true, "ignored", ".gitignore", 1),
+                    ("build/doc", true, "ignored", ".gitignore", 1),
+                    ("doc", true, "unmatched", "", 0),
+                    ("lib", true, "unmatched", "", 0),
+                    ("lib/doc", true, "unmatched", "", 0),
+                    ("lib/src", true, "unmatched", "", 0),
+                    ("out", true, "unmatched", "", 0),
+                    ("out/build", true, "unmatched", "", 0),
+                    ("src", true, "unmatched", "", 0),
+                    ("src/b", true, "unmatched", "", 0),
+                    ("tmp", true, "ignored", ".gitignore", 2),
+                    ("tmp/b", true, "ignored", ".gitignore", 2),
+                    ("a/keep.log", false, "unmatched", "", 0),
+                    ("b/lib/foo", false, "unmatched", "", 0),
+                    ("build/doc/lib", false, "ignored", ".gitignore", 1),
+                    ("build/doc/out", false, "ignored", ".gitignore", 1),
+                    ("build/test.json", false, "ignored", ".gitignore", 1),
+                    ("doc/README.md", false, "unmatched", "", 0),
+                    ("lib/doc/test.json", false, "unmatched", "", 0),
+                    ("lib/src/x.o", false, "unmatched", "", 0),
+                    ("out/build/.env", false, "unmatched", "", 0),
+                    ("src/b/y.c", false, "unmatched", "", 0),
+                    ("tmp/b/out", false, "ignored", ".gitignore", 2),
+                    ("tmp/x.o", false, "ignored", ".gitignore", 2),
+                    ("x.o", false, "unmatched", "", 0),
+                    ("y.c", false, "unmatched", "", 0)])
+
+@test
+fn test_generated_tree_19() [io]
+    // generated tree 19
+    let sources = [("src/.gitignore", "/build\n*.[oa]\nlib/\n"),
+                   (".gitignore", "src/**/*.c\n/build\n"),
+                   (".git/info/exclude", "*.[oa]\n")]
+    check(sources, [("doc", true, "unmatched", "", 0),
+                    ("doc/b", true, "unmatched", "", 0),
+                    ("out", true, "unmatched", "", 0),
+                    ("out/out", true, "unmatched", "", 0),
+                    ("src", true, "unmatched", "", 0),
+                    ("src/build", true, "ignored", "src/.gitignore", 1),
+                    (".env", false, "unmatched", "", 0),
+                    ("bar", false, "unmatched", "", 0),
+                    ("doc/b/out", false, "unmatched", "", 0),
+                    ("out/build", false, "unmatched", "", 0),
+                    ("out/out/main.c", false, "unmatched", "", 0),
+                    ("src/a", false, "unmatched", "", 0),
+                    ("src/build/.env", false, "ignored", "src/.gitignore", 1)])
+
+@test
+fn test_generated_tree_20() [io]
+    // generated tree 20
+    let sources = [(".gitignore", "*.[oa]\ntmp/\n!/foo\n"),
+                   (".git/info/exclude", ".env\n")]
+    check(sources, [("b", true, "unmatched", "", 0),
+                    ("lib", true, "unmatched", "", 0),
+                    ("out", true, "unmatched", "", 0),
+                    ("tmp", true, "ignored", ".gitignore", 2),
+                    (".env", false, "ignored", ".git/info/exclude", 1),
+                    ("b/doc", false, "unmatched", "", 0),
+                    ("b/foo", false, "unmatched", "", 0),
+                    ("keep.log", false, "unmatched", "", 0),
+                    ("lib/keep.log", false, "unmatched", "", 0),
+                    ("out/build", false, "unmatched", "", 0),
+                    ("tmp/.env", false, "ignored", ".gitignore", 2)])
+
+@test
+fn test_generated_tree_21() [io]
+    // generated tree 21
+    let sources = [("a/b/.gitignore", "/out/*\nsrc/**/*.c\n"),
+                   (".gitignore", "lib/\n**/b/*.o\n!/foo\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("a/tmp", true, "unmatched", "", 0),
+                    ("b", true, "unmatched", "", 0),
+                    ("b/b", true, "unmatched", "", 0),
+                    ("build", true, "unmatched", "", 0),
+                    ("doc", true, "unmatched", "", 0),
+                    ("doc/a", true, "unmatched", "", 0),
+                    ("lib", true, "ignored", ".gitignore", 1),
+                    ("lib/out", true, "ignored", ".gitignore", 1),
+                    ("out", true, "unmatched", "", 0),
+                    ("tmp", true, "unmatched", "", 0),
+                    ("tmp/b", true, "unmatched", "", 0),
+                    ("a/tmp/tmp", false, "unmatched", "", 0),
+                    ("b/b/a", false, "unmatched", "", 0),
+                    ("bar", false, "unmatched", "", 0),
+                    ("build/bar", false, "unmatched", "", 0),
+                    ("doc/a/a", false, "unmatched", "", 0),
+                    ("keep.log", false, "unmatched", "", 0),
+                    ("lib/out/test.json", false, "ignored", ".gitignore", 1),
+                    ("out/build", false, "unmatched", "", 0),
+                    ("out/main.c", false, "unmatched", "", 0),
+                    ("src", false, "unmatched", "", 0),
+                    ("tmp/b/run.log", false, "unmatched", "", 0)])
+
+@test
+fn test_generated_tree_22() [io]
+    // generated tree 22
+    let sources = [("src/.gitignore", "!/foo\n"),
+                   (".gitignore", "foo/**\n*.log\nb/\n"),
+                   (".git/info/exclude", "build/\n")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("a/lib", true, "unmatched", "", 0),
+                    ("a/out", true, "unmatched", "", 0),
+                    ("a/src", true, "unmatched", "", 0),
+                    ("build", true, "ignored", ".git/info/exclude", 1),
+                    ("build/out", true, "ignored", ".git/info/exclude", 1),
+                    ("doc", true, "unmatched", "", 0),
+                    ("a/keep.log", false, "ignored", ".gitignore", 2),
+                    ("a/lib/keep.log", false, "ignored", ".gitignore", 2),
+                    ("a/out/x.o", false, "unmatched", "", 0),
+                    ("a/src/y.c", false, "unmatched", "", 0),
+                    ("build/.env", false, "ignored", ".git/info/exclude", 1),
+                    ("build/README.md", false, "ignored", ".git/info/exclude", 1),
+                    ("build/out/b", false, "ignored", ".git/info/exclude", 1),
+                    ("build/x.o", false, "ignored", ".git/info/exclude", 1),
+                    ("doc/lib", false, "unmatched", "", 0),
+                    ("foo", false, "unmatched", "", 0),
+                    ("keep.log", false, "ignored", ".gitignore", 2)])
+
+@test
+fn test_generated_tree_23() [io]
+    // generated tree 23
+    let sources = [("a/b/.gitignore", "doc/*\na/**/b\n*.[oa]\n"),
+                   (".gitignore", "build/\n*.log\n.env\n?.c\n"),
+                   (".git/info/exclude", "*.log\n")]
+    check(sources, [("a", true, "unmatched", "", 0),
+                    ("lib", true, "unmatched", "", 0),
+                    ("lib/b", true, "unmatched", "", 0),
+                    ("lib/build", true, "ignored", ".gitignore", 1),
+                    ("lib/lib", true, "unmatched", "", 0),
+                    ("out", true, "unmatched", "", 0),
+                    ("out/lib", true, "unmatched", "", 0),
+                    ("tmp", true, "unmatched", "", 0),
+                    ("tmp/a", true, "unmatched", "", 0),
+                    ("tmp/build", true, "ignored", ".gitignore", 1),
+                    ("a/foo", false, "unmatched", "", 0),
+                    ("b", false, "unmatched", "", 0),
+                    ("bar", false, "unmatched", "", 0),
+                    ("lib/b/test.json", false, "unmatched", "", 0),
+                    ("lib/build/out", false, "ignored", ".gitignore", 1),
+                    ("lib/lib/y.c", false, "ignored", ".gitignore", 4),
+                    ("out/lib/b", false, "unmatched", "", 0),
+                    ("test.json", false, "unmatched", "", 0),
+                    ("tmp/a/doc", false, "unmatched", "", 0),
+                    ("tmp/build/lib", false, "ignored", ".gitignore", 1)])
+
+@test
+fn test_generated_tree_24() [io]
+    // generated tree 24
+    let sources = [("a/.gitignore", "src/**/*.c\n"),
+                   ("src/.gitignore", "*.log\n!lib/keep.log\n!/foo\n"),
+                   (".gitignore", ".env\n**/tmp\na/**/b\ntmp/\nbuild/\n"),
+                   (".git/info/exclude", "")]
+    check(sources, [("b", true, "unmatched", "", 0),
+                    ("build", true, "ignored", ".gitignore", 5),
+                    ("build/lib", true, "ignored", ".gitignore", 5),
+                    ("build/tmp", true, "ignored", ".gitignore", 5),
+                    ("doc", true, "unmatched", "", 0),
+                    ("lib", true, "unmatched", "", 0),
+                    ("lib/a", true, "unmatched", "", 0),
+                    ("src", true, "unmatched", "", 0),
+                    ("tmp", true, "ignored", ".gitignore", 4),
+                    ("tmp/src", true, "ignored", ".gitignore", 4),
+                    ("b/tmp", false, "ignored", ".gitignore", 2),
+                    ("bar", false, "unmatched", "", 0),
+                    ("build/lib/y.c", false, "ignored", ".gitignore", 5),
+                    ("build/tmp/foo", false, "ignored", ".gitignore", 5),
+                    ("build/tmp/y.c", false, "ignored", ".gitignore", 5),
+                    ("doc/bar", false, "unmatched", "", 0),
+                    ("lib/a/out", false, "unmatched", "", 0),
+                    ("lib/build", false, "unmatched", "", 0),
+                    ("src/out", false, "unmatched", "", 0),
+                    ("test.json", false, "unmatched", "", 0),
+                    ("tmp/out", false, "ignored", ".gitignore", 4),
+                    ("tmp/src/test.json", false, "ignored", ".gitignore", 4),
+                    ("x.o", false, "unmatched", "", 0)])
