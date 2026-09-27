@@ -1,10 +1,9 @@
 // gipattern_tests.nv — the pattern grammar of gitignore(5), one rule
 // per case.
 //
-// RED ON PURPOSE: every assertion reaches `not implemented:
-// gitignore-nv.gipattern.<fn>`.  What is asserted is where the slash
-// changes the meaning, that a trailing slash is a question about the
-// filesystem, and that a gitignore file has no syntax errors.
+// What is asserted is where the slash changes the meaning, that a
+// trailing slash is a question about the filesystem, and that a
+// gitignore file has no syntax errors.
 
 use std.test
 use gipattern
@@ -162,3 +161,17 @@ fn test_a_walker_can_ask_whether_a_subtree_is_worth_opening() [io]
 
     test.case("and one nothing under it could")
     test.assert(not gipattern.may_contain_match(p, "docs", o))
+
+@test
+fn test_trailing_spaces_and_what_cannot_match() [io]
+    let o = gipattern.options()
+    test.case("a line of spaces is blank")
+    test.assert(gipattern.kind_name(gipattern.parse("   ").kind) == "blank")
+    test.case("an escaped trailing space is kept")
+    test.assert(gipattern.parse("a\\ ").body == "a\\ ")
+    test.assert(gipattern.parse("a\\   ").body == "a\\ ")
+    test.case("a comment reaches nothing, and an unanchored rule may be anywhere")
+    test.assert(not gipattern.may_contain_match(gipattern.parse("# x"), "src", o))
+    test.assert(gipattern.may_contain_match(gipattern.parse("*.o"), "docs", o))
+    test.case("an escaped backslash at the end is not an escape")
+    test.assert(gipattern.is_rule(gipattern.parse("a\\\\")))

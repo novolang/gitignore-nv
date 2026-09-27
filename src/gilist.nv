@@ -1,23 +1,19 @@
 // gilist.nv — one gitignore file, with the directory it was found in.
 //
-// A FILE WITHOUT ITS DIRECTORY IS NOT A GITIGNORE FILE
-//
-// Every rule in a gitignore file is relative to the directory that
-// file sits in.  `/build` in the repository's top-level file means the
+// Every rule in a gitignore file is relative to the directory that file
+// sits in.  `/build` in the repository's top-level file means the
 // top-level `build`; the same line in `docs/.gitignore` means
-// `docs/build`.  A list that carried only the rules would be a list
-// nobody could apply, so a `GiList` carries the base directory and
-// `decide` converts a path into that base's frame before it matches.
+// `docs/build`.  So a `GiList` carries its base directory, and `decide`
+// converts a path into that base's frame before it matches.
 //
-// LAST MATCH WINS, WITHIN ONE FILE
-//
-// gitignore(5) is explicit: the last matching pattern in a file
-// decides.  That is what makes `!` useful — `*.log` followed by
-// `!keep.log` re-includes one file — and it is why `decide` scans to
-// the end rather than stopping at the first match.  A list that
-// stopped early would give the opposite answer for every file whose
-// author wrote an exception.
+// Within one file the last matching pattern decides (gitignore(5):
+// "within one level of precedence, the last matching pattern decides
+// the outcome").  That is what makes `!` useful: `*.log` followed by
+// `!keep.log` re-includes one file.  `decide` therefore scans to the
+// end rather than stopping at the first match.
 
+use std.str
+use std.list
 use gipattern
 use glob
 
@@ -76,7 +72,16 @@ pub struct GiList
 //     println(l.base)
 // ```
 pub fn parse(base: Str, text: Str) -> GiList []
-    todo("gitignore-nv.gilist.parse")
+    var patterns: [gipattern.GiPattern] = []
+    var lines = str.split(text, "\n")
+    if str.ends_with(text, "\n")
+        lines = lines[:lines.len() - 1]
+    for line in lines
+        var one = line
+        if str.ends_with(one, "\r")
+            one = str.slice(one, 0, str.len(one) - 1)
+        list.push(patterns, gipattern.parse(one))
+    GiList { base: normal_base(base), patterns: patterns }
 
 // A list built from patterns already parsed.
 //
@@ -92,7 +97,7 @@ pub fn parse(base: Str, text: Str) -> GiList []
 //     println("${list.len(l.patterns)}")
 // ```
 pub fn of(base: Str, patterns: [gipattern.GiPattern]) -> GiList []
-    todo("gitignore-nv.gilist.of")
+    GiList { base: normal_base(base), patterns: patterns[:] }
 
 // What this file says about a path.
 //
@@ -112,7 +117,16 @@ pub fn of(base: Str, patterns: [gipattern.GiPattern]) -> GiList []
 //     println(gilist.decision_name(gilist.decide(l, "keep.log", false, gipattern.options())))
 // ```
 pub fn decide(l: GiList, path: Str, is_dir: Bool, o: glob.Options) -> GiDecision []
-    todo("gitignore-nv.gilist.decide")
+    var d = GiUnmatched
+    if let Some(rel) = relative(l.base, path)
+        for i in 0..l.patterns.len()
+            let p = l.patterns[i]
+            if gipattern.matches(p, rel, is_dir, o)
+                if p.negated
+                    d = GiIncluded(i + 1)
+                else
+                    d = GiIgnored(i + 1)
+    d
 
 // Whether any rule in this file could match something inside a
 // directory.
@@ -131,7 +145,16 @@ pub fn decide(l: GiList, path: Str, is_dir: Bool, o: glob.Options) -> GiDecision
 //     println("${gilist.may_contain_match(l, "src/a", gipattern.options())}")
 // ```
 pub fn may_contain_match(l: GiList, dir: Str, o: glob.Options) -> Bool []
-    todo("gitignore-nv.gilist.may_contain_match")
+    let rules = rules_of(l)
+    if rules.len() == 0
+        return false
+    if dir == "" or l.base == dir or str.starts_with(l.base, dir + "/")
+        return true
+    if let Some(rel) = relative(l.base, dir)
+        for p in rules
+            if gipattern.may_contain_match(p, rel, o)
+                return true
+    false
 
 // The decision's name for a message: `"unmatched"`, `"ignored"`,
 // `"included"`.
@@ -143,7 +166,10 @@ pub fn may_contain_match(l: GiList, dir: Str, o: glob.Options) -> Bool []
 //     println(gilist.decision_name(GiIgnored(3)))
 // ```
 pub fn decision_name(d: GiDecision) -> Str []
-    todo("gitignore-nv.gilist.decision_name")
+    match d
+        GiUnmatched   => "unmatched"
+        GiIgnored(_)  => "ignored"
+        GiIncluded(_) => "included"
 
 // The line number the decision came from, or `0` when nothing matched.
 //
@@ -157,7 +183,10 @@ pub fn decision_name(d: GiDecision) -> Str []
 //     println("${gilist.decision_line(GiIncluded(2))}")
 // ```
 pub fn decision_line(d: GiDecision) -> Int []
-    todo("gitignore-nv.gilist.decision_line")
+    match d
+        GiUnmatched      => 0
+        GiIgnored(line)  => line
+        GiIncluded(line) => line
 
 // Whether a decision settles the question, so that no
 // lower-precedence source is consulted.
@@ -173,7 +202,9 @@ pub fn decision_line(d: GiDecision) -> Int []
 //     println("${gilist.is_decided(GiUnmatched)}")
 // ```
 pub fn is_decided(d: GiDecision) -> Bool []
-    todo("gitignore-nv.gilist.is_decided")
+    match d
+        GiUnmatched => false
+        _           => true
 
 // The rules in a file, with the blanks and the comments left out.
 //
@@ -188,4 +219,31 @@ pub fn is_decided(d: GiDecision) -> Bool []
 //     println("${list.len(gilist.rules_of(gilist.parse("", "# c\n*.o\n")))}")
 // ```
 pub fn rules_of(l: GiList) -> [gipattern.GiPattern] []
-    todo("gitignore-nv.gilist.rules_of")
+    list.filter(l.patterns, p => gipattern.is_rule(p))
+
+// A base directory with `.` meaning the root, and no leading or
+// trailing slash.
+fn normal_base(base: Str) -> Str
+    var b = base
+    while str.starts_with(b, "./")
+        b = str.slice(b, 2, str.len(b))
+    while str.starts_with(b, "/")
+        b = str.slice(b, 1, str.len(b))
+    while str.ends_with(b, "/")
+        b = str.slice(b, 0, str.len(b) - 1)
+    if b == "."
+        return ""
+    b
+
+// `path` relative to `base`, or `None` when it is not strictly inside
+// it.  The base directory itself is not inside it: a file's rules say
+// nothing about the directory the file sits in.  `gimatcher.under_base`
+// is the same arithmetic offered to callers.
+fn relative(base: Str, path: Str) -> ?Str
+    if base == ""
+        if path == ""
+            return None
+        return Some(path)
+    if str.starts_with(path, base + "/") and str.len(path) > str.len(base) + 1
+        return Some(str.slice(path, str.len(base) + 1, str.len(path)))
+    None

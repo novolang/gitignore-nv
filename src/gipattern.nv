@@ -1,43 +1,31 @@
-// gipattern.nv — one line of a gitignore file, read as gitignore(5)'s
-// PATTERN FORMAT section describes it.
+// gipattern.nv — one line of a gitignore file, read as the PATTERN
+// FORMAT section of gitignore(5) describes it.
 //
-// A GITIGNORE FILE HAS NO SYNTAX ERRORS
+// A gitignore file has no syntax errors.  A blank line matches nothing,
+// a line beginning with `#` is a comment, and everything else is a
+// rule, so `parse` answers a `GiPattern` and never a `Result`.  The one
+// line whose meaning git leaves open is a rule ending in a single
+// backslash, an escape with nothing after it.  That is `GiMalformed`,
+// and it matches nothing.
 //
-// Every line is something.  A blank line matches nothing and is kept
-// as a separator, a line beginning with `#` is a comment, and
-// everything else is a rule.  So `parse` answers a `GiPattern` and
-// never a `Result`: there is no input for which git refuses to
-// continue reading the file, and a library that invented a refusal
-// would refuse files git accepts.
+// Where the slash is decides what a rule means (gitignore(5)): "If there
+// is a separator at the beginning or middle (or both) of the pattern,
+// then the pattern is relative to the directory level of the particular
+// .gitignore file itself.  Otherwise the pattern may also match at any
+// level below the .gitignore level."  So `doc/frotz` in the top-level
+// file matches `doc/frotz` and not `a/doc/frotz`, and `frotz` matches
+// both.  A leading slash makes the rule anchored and is then dropped.
 //
-// The one line git itself calls undefined is a rule ending in a single
-// backslash, which is an escape with nothing after it.  That is
-// `GiMalformed`, and it matches nothing — but it is a value a caller
-// can see and warn about rather than a silent no-op.
+// A trailing slash makes a rule match only a directory, and nothing in
+// this package can tell whether a path is one.  `matches` takes that as
+// an argument.
 //
-// WHERE THE SLASH IS DECIDES WHAT THE PATTERN MEANS
-//
-// This is the rule everybody gets wrong, and it is one sentence:
-//
-//   a rule with a slash anywhere except at its end is matched against
-//   the whole path relative to the file the rule came from; a rule
-//   with no slash, or with a slash only at the end, is matched against
-//   the name of any single path component.
-//
-// So `doc/frotz` under the top-level file matches `doc/frotz` and not
-// `a/doc/frotz`, and `frotz` matches both.  A leading slash is the
-// same rule seen from the other side: it makes the pattern contain a
-// slash, so it anchors, and the slash itself is then dropped.
-//
-// THE TRAILING SLASH IS A QUESTION ABOUT THE FILESYSTEM
-//
-// `build/` matches only a directory, and nothing in this package can
-// tell whether a path is one.  So `matches` takes that as an argument.
-// A caller walking a tree knows; a caller filtering a list of paths
-// out of an archive knows; and a caller that does not know has to find
-// out, because guessing produces a matcher that disagrees with git on
-// every rule written this way.
+// The wildcards are glob-nv's: `*`, `?` and a class stop at a slash,
+// and `**` written as a whole path segment crosses them.  gitignore(5)
+// adds one rule glob-nv does not have: a trailing `/**` "matches
+// everything inside", so `abc/**` matches `abc/x` and not `abc` itself.
 
+use std.str
 use glob
 
 // What a line of a gitignore file is.
@@ -81,10 +69,11 @@ pub struct GiPattern
     // The line exactly as it was written, before anything was
     // stripped.  A message that quotes the rule quotes this.
     source: Str
-    // The pattern with the `!`, the anchoring slash and the trailing
-    // slash removed, and trailing unescaped whitespace stripped.  This
-    // is what is matched; `glob_pattern` is the same text with
-    // gitignore's anchoring made explicit for glob-nv.
+    // The pattern with the `!`, the leading slash and the trailing slash
+    // removed, trailing unescaped spaces stripped, and the backslash of a
+    // leading `\#` or `\!` dropped.  Any other backslash is kept, and
+    // glob-nv reads it as an escape.  `glob_pattern` is the same text
+    // with gitignore's anchoring made explicit.
     body: Str
     // Whether the line began with `!`: a match re-includes the path
     // rather than ignoring it.
@@ -111,7 +100,32 @@ pub struct GiPattern
 //     println(p.body)
 // ```
 pub fn parse(line: Str) -> GiPattern []
-    todo("gitignore-nv.gipattern.parse")
+    var text = line
+    if trailing_backslashes(text) % 2 == 1
+        return GiPattern { kind: GiMalformed, source: line, body: "", negated: false,
+                           anchored: false, directory_only: false }
+    text = without_trailing_spaces(text)
+    if text == ""
+        return GiPattern { kind: GiBlank, source: line, body: "", negated: false,
+                           anchored: false, directory_only: false }
+    if str.starts_with(text, "#")
+        return GiPattern { kind: GiComment, source: line, body: "", negated: false,
+                           anchored: false, directory_only: false }
+    var negated = false
+    if str.starts_with(text, "!")
+        negated = true
+        text = str.slice(text, 1, str.len(text))
+    else if str.starts_with(text, "\\!") or str.starts_with(text, "\\#")
+        text = str.slice(text, 1, str.len(text))
+    var directory_only = false
+    if str.ends_with(text, "/")
+        directory_only = true
+        text = str.slice(text, 0, str.len(text) - 1)
+    let anchored = str.contains(text, "/")
+    if str.starts_with(text, "/")
+        text = str.slice(text, 1, str.len(text))
+    GiPattern { kind: GiRule, source: line, body: text, negated: negated,
+                anchored: anchored, directory_only: directory_only }
 
 // The kind's name for a message: `"blank"`, `"comment"`, `"rule"`,
 // `"malformed"`.
@@ -123,7 +137,11 @@ pub fn parse(line: Str) -> GiPattern []
 //     println(gipattern.kind_name(GiRule))
 // ```
 pub fn kind_name(k: GiPatternKind) -> Str []
-    todo("gitignore-nv.gipattern.kind_name")
+    match k
+        GiBlank     => "blank"
+        GiComment   => "comment"
+        GiRule      => "rule"
+        GiMalformed => "malformed"
 
 // Whether this line can match anything at all.
 //
@@ -139,7 +157,9 @@ pub fn kind_name(k: GiPatternKind) -> Str []
 //     println("${gipattern.is_rule(gipattern.parse(""))}")
 // ```
 pub fn is_rule(p: GiPattern) -> Bool []
-    todo("gitignore-nv.gipattern.is_rule")
+    match p.kind
+        GiRule => true
+        _      => false
 
 // Whether a rule matches a path.
 //
@@ -150,7 +170,7 @@ pub fn is_rule(p: GiPattern) -> Bool []
 // cannot find out for itself.
 //
 // A `GiBlank`, a `GiComment` and a `GiMalformed` all answer false.
-// Negation is NOT applied here: a negated rule that matches answers
+// Negation is not applied here: a negated rule that matches answers
 // true, and what a match means is the matcher's decision.
 //
 // ```novo
@@ -162,7 +182,16 @@ pub fn is_rule(p: GiPattern) -> Bool []
 //     println("${gipattern.matches(p, "doc/frotz", false, gipattern.options())}")
 // ```
 pub fn matches(p: GiPattern, path: Str, is_dir: Bool, o: glob.Options) -> Bool []
-    todo("gitignore-nv.gipattern.matches")
+    if not is_rule(p)
+        return false
+    if p.directory_only and not is_dir
+        return false
+    if not glob.matches_with(glob_pattern(p), path, o)
+        return false
+    if str.ends_with(p.body, "/**")
+        let outer = str.slice(p.body, 0, str.len(p.body) - 3)
+        return not glob.matches_with(outer, path, o)
+    true
 
 // Whether some path inside a directory could still match this rule.
 //
@@ -183,15 +212,19 @@ pub fn matches(p: GiPattern, path: Str, is_dir: Bool, o: glob.Options) -> Bool [
 //     println("${gipattern.may_contain_match(p, "docs", gipattern.options())}")
 // ```
 pub fn may_contain_match(p: GiPattern, dir: Str, o: glob.Options) -> Bool []
-    todo("gitignore-nv.gipattern.may_contain_match")
+    if not is_rule(p)
+        return false
+    if not p.anchored
+        return true
+    glob.may_descend_with(p.body, dir, o)
 
 // The glob pattern this rule is matched with.
 //
-// The translation, made visible.  An anchored rule becomes itself; an
-// unanchored one becomes `**/` and itself, which is what "matches any
-// single path component's name at any depth" is in glob's vocabulary.
-// A caller debugging a rule that does not do what its author expected
-// reads this and the answer is usually there.
+// The translation, made visible.  An anchored rule becomes its body; an
+// unanchored one becomes `**/` and its body, which is "may also match
+// at any level below" in glob's vocabulary.  `matches` hands exactly
+// this to `glob.matches_with`, then applies the trailing `/**` rule and
+// the directory-only rule itself.
 //
 // ```novo
 // use gipattern
@@ -201,7 +234,9 @@ pub fn may_contain_match(p: GiPattern, dir: Str, o: glob.Options) -> Bool []
 //     println(gipattern.glob_pattern(gipattern.parse("doc/frotz")))
 // ```
 pub fn glob_pattern(p: GiPattern) -> Str []
-    todo("gitignore-nv.gipattern.glob_pattern")
+    if p.anchored
+        return p.body
+    "**/" + p.body
 
 // The glob-nv options gitignore's rules are matched under.
 //
@@ -217,7 +252,7 @@ pub fn glob_pattern(p: GiPattern) -> Str []
 //     println("${gipattern.options().literal_leading_dot}")
 // ```
 pub fn options() -> glob.Options []
-    todo("gitignore-nv.gipattern.options")
+    glob.options()
 
 // The same options with ASCII case folding on, for a repository whose
 // `core.ignoreCase` is true.
@@ -234,7 +269,7 @@ pub fn options() -> glob.Options []
 //     println("${gipattern.ignore_case(gipattern.options()).case_fold}")
 // ```
 pub fn ignore_case(o: glob.Options) -> glob.Options []
-    todo("gitignore-nv.gipattern.ignore_case")
+    glob.ignore_case(o)
 
 // Whether the rule holds a wildcard at all: `*`, `?`, `[` or `**`.
 //
@@ -251,4 +286,25 @@ pub fn ignore_case(o: glob.Options) -> glob.Options []
 //     println("${gipattern.has_wildcard(gipattern.parse("build"))}")
 // ```
 pub fn has_wildcard(p: GiPattern) -> Bool []
-    todo("gitignore-nv.gipattern.has_wildcard")
+    glob.has_magic(p.body)
+
+// How many backslashes `text` ends with.
+fn trailing_backslashes(text: Str) -> Int
+    let n = str.len(text)
+    for k in 0..n
+        if str.byte_at_or(text, n - 1 - k, 0) != '\\'
+            return k
+    n
+
+// `text` with trailing spaces removed, except one escaped with a
+// backslash (gitignore(5): "Trailing spaces are ignored unless they are
+// quoted with backslash").
+fn without_trailing_spaces(text: Str) -> Str
+    let n = str.len(text)
+    for k in 0..n
+        let i = n - 1 - k
+        if str.byte_at_or(text, i, 0) != ' '
+            return str.slice(text, 0, i + 1)
+        if str.byte_at_or(text, i - 1, 0) == '\\'
+            return str.slice(text, 0, i + 1)
+    ""

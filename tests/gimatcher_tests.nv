@@ -1,11 +1,10 @@
 // gimatcher_tests.nv — several sources, their order, and the rule that
 // trips every reimplementation.
 //
-// RED ON PURPOSE: every assertion reaches `not implemented:
-// gitignore-nv.gimatcher.<fn>`.  What is asserted is that a file
-// cannot be re-included under an excluded directory, that a
-// higher-precedence source wins outright, and that a walker can decide
-// whether to descend without opening anything.
+// What is asserted is that a file cannot be re-included under an
+// excluded directory, that a higher-precedence source wins outright,
+// and that a walker can decide whether to descend without opening
+// anything.
 
 use std.test
 use gilist
@@ -81,10 +80,19 @@ fn test_a_walker_decides_whether_to_descend_without_opening_anything() [io]
     test.case("and an ordinary one is")
     test.assert(gimatcher.should_descend(m, "src"))
 
-    test.case("an ignored directory with a re-inclusion under it has to be read")
+    test.case("a re-inclusion under an ignored directory does not make it worth reading")
+    // gitignore(5): a file under an excluded directory cannot be
+    // re-included, so nothing inside `target` can come back.
     let exception = gimatcher.add(gimatcher.empty(),
                                   gilist.parse("", "target/\n!target/keep.txt\n"))
-    test.assert(gimatcher.should_descend(exception, "target"))
+    test.assert(not gimatcher.should_descend(exception, "target"))
+    test.assert(gimatcher.is_ignored(exception, "target/keep.txt", false))
+
+    test.case("ignoring a directory's contents rather than the directory keeps it open")
+    let contents = gimatcher.add(gimatcher.empty(),
+                                 gilist.parse("", "target/*\n!target/keep.txt\n"))
+    test.assert(gimatcher.should_descend(contents, "target"))
+    test.assert(not gimatcher.is_ignored(contents, "target/keep.txt", false))
 
 @test
 fn test_the_case_rule_is_the_repositorys_and_this_package_is_told_it() [io]
@@ -138,4 +146,13 @@ fn test_a_path_is_put_into_its_files_frame_before_it_is_matched() [io]
     test.case("a prefix that is not a whole component does not count")
     match gimatcher.under_base("a", "ab/c")
         Some(_) => test.fail("ab is not a")
+        None    => test.assert(true)
+
+@test
+fn test_the_root_is_not_under_the_root() [io]
+    match gimatcher.under_base("", "")
+        Some(_) => test.fail("the root has no path relative to itself")
+        None    => test.assert(true)
+    match gimatcher.under_base("a", "a")
+        Some(_) => test.fail("a directory is not under itself")
         None    => test.assert(true)

@@ -1,41 +1,31 @@
 // gimatcher.nv — several gitignore files, and the order they are
 // consulted in.
 //
-// THE PRECEDENCE ORDER, FROM gitignore(5)
-//
-// Git reads rules from four places and consults them in this order,
-// the first that decides winning:
+// Git reads rules from four places, in this order of precedence
+// (gitignore(5)):
 //
 //   1. patterns given on the command line;
 //   2. the gitignore file in the same directory as the path, then the
-//      one in its parent, and so on up to the top of the working tree
-//      — a deeper file overriding a shallower one;
+//      one in its parent, and so on up to the top of the working tree,
+//      a deeper file overriding a shallower one;
 //   3. `$GIT_DIR/info/exclude`;
 //   4. the file named by `core.excludesFile`.
 //
-// A `GiMatcher` is those sources in that order.  `add` appends a
-// source of LOWER precedence than everything already in it, so a
-// caller builds the stack in the order above and never has to think
-// about the direction again.  Within one source the last matching line
+// A `GiMatcher` is those sources in that order, and the first source
+// whose rules decide a path wins.  `add` appends a source of lower
+// precedence than everything already in it, so a caller builds the
+// stack in the order above.  Within one source the last matching line
 // wins, which `gilist` does.
 //
-// THE RULE THAT TRIPS EVERY REIMPLEMENTATION
-//
 // gitignore(5): "It is not possible to re-include a file if a parent
-// directory of that file is excluded."  A `!src/keep.log` under a
-// `src/` that is itself ignored does nothing, because git never
-// descends into an ignored directory and so never reads the file.
-//
-// So `decide` checks the path's ancestor directories first, deepest
-// last, and stops at the first one that is ignored.  A matcher that
-// only looked at the path would report `src/keep.log` as re-included
-// and git would report it as ignored, which is the difference between
-// a tool that agrees with `git check-ignore` and a tool that does not.
-//
-// `decide_alone` is the other question — what the rules say about this
-// path on its own — and it is a separate function because the two
-// answers differ and a caller should have to say which it wants.
+// directory of that file is excluded."  Git does not list an excluded
+// directory, so it never reads a rule about the files inside.  `decide`
+// therefore checks the path's ancestor directories first, shallowest
+// first, and stops at the first one that is ignored.  `decide_alone` is
+// the other question, what the rules say about this path on its own.
 
+use std.str
+use std.list
 use gilist
 use gipattern
 use glob
@@ -64,12 +54,12 @@ pub struct GiMatcher
 //     println("${gimatcher.is_ignored(gimatcher.empty(), "anything", false)}")
 // ```
 pub fn empty() -> GiMatcher []
-    todo("gitignore-nv.gimatcher.empty")
+    GiMatcher { sources: [], options: gipattern.options() }
 
 // The same matcher with one more source, of lower precedence than
 // every source already in it.
 //
-// So a caller adds the command-line patterns first, then the gitignore
+// A caller adds the command-line patterns first, then the gitignore
 // files from the deepest directory upwards, then `info/exclude`, then
 // the global file — the order gitignore(5) lists them in, read top to
 // bottom.
@@ -83,7 +73,9 @@ pub fn empty() -> GiMatcher []
 //     println("${list.len(m.sources)}")
 // ```
 pub fn add(m: GiMatcher, source: gilist.GiList) -> GiMatcher []
-    todo("gitignore-nv.gimatcher.add")
+    var sources = m.sources[:]
+    list.push(sources, source)
+    GiMatcher { sources: sources, options: m.options }
 
 // The same matcher with ASCII case folding on, for a repository whose
 // `core.ignoreCase` is true.
@@ -95,7 +87,7 @@ pub fn add(m: GiMatcher, source: gilist.GiList) -> GiMatcher []
 //     println("${gimatcher.case_insensitive(gimatcher.empty()).options.case_fold}")
 // ```
 pub fn case_insensitive(m: GiMatcher) -> GiMatcher []
-    todo("gitignore-nv.gimatcher.case_insensitive")
+    GiMatcher { sources: m.sources, options: gipattern.ignore_case(m.options) }
 
 // What the whole stack says about a path, ancestors included.
 //
@@ -117,7 +109,8 @@ pub fn case_insensitive(m: GiMatcher) -> GiMatcher []
 //     println(gilist.decision_name(gimatcher.decide(m, "src/keep.log", false)))
 // ```
 pub fn decide(m: GiMatcher, path: Str, is_dir: Bool) -> gilist.GiDecision []
-    todo("gitignore-nv.gimatcher.decide")
+    let (_, d) = decided(m, path, is_dir)
+    d
 
 // What the rules say about this path alone, with no ancestor
 // consulted.
@@ -137,7 +130,8 @@ pub fn decide(m: GiMatcher, path: Str, is_dir: Bool) -> gilist.GiDecision []
 //     println(gilist.decision_name(gimatcher.decide_alone(m, "src/keep.log", false)))
 // ```
 pub fn decide_alone(m: GiMatcher, path: Str, is_dir: Bool) -> gilist.GiDecision []
-    todo("gitignore-nv.gimatcher.decide_alone")
+    let (_, d) = decided_alone(m, path, is_dir)
+    d
 
 // Whether a path is ignored: `decide` answering `GiIgnored`.
 //
@@ -153,15 +147,13 @@ pub fn decide_alone(m: GiMatcher, path: Str, is_dir: Bool) -> gilist.GiDecision 
 //     println("${gimatcher.is_ignored(m, "main.o", false)}")
 // ```
 pub fn is_ignored(m: GiMatcher, path: Str, is_dir: Bool) -> Bool []
-    todo("gitignore-nv.gimatcher.is_ignored")
+    is_ignoring(decide(m, path, is_dir))
 
 // Whether a walker should descend into a directory.
 //
-// False when the directory is ignored and no source could re-include
-// anything under it.  True otherwise, including for a directory that
-// is itself ignored but under which some source has a rule that could
-// match — because an ignored directory whose contents a later source
-// re-includes has to be read to find them.
+// False when `decide` ignores the directory.  Nothing inside an ignored
+// directory can be re-included, so a walker that skips it loses
+// nothing, which is what git does.
 //
 // This is a question about the rules and the path.  It opens nothing:
 // a caller walking a tree calls it with each directory it is about to
@@ -177,7 +169,7 @@ pub fn is_ignored(m: GiMatcher, path: Str, is_dir: Bool) -> Bool []
 //     println("${gimatcher.should_descend(m, "src")}")
 // ```
 pub fn should_descend(m: GiMatcher, dir: Str) -> Bool []
-    todo("gitignore-nv.gimatcher.should_descend")
+    not is_ignored(m, dir, true)
 
 // The source that decided, as its index in `sources`, or `-1` when
 // nothing did.
@@ -194,7 +186,8 @@ pub fn should_descend(m: GiMatcher, dir: Str) -> Bool []
 //     println("${gimatcher.deciding_source(m, "main.o", false)}")
 // ```
 pub fn deciding_source(m: GiMatcher, path: Str, is_dir: Bool) -> Int []
-    todo("gitignore-nv.gimatcher.deciding_source")
+    let (at, _) = decided(m, path, is_dir)
+    at
 
 // The ancestor directories of a path, shallowest first, without the
 // path itself.
@@ -209,7 +202,12 @@ pub fn deciding_source(m: GiMatcher, path: Str, is_dir: Bool) -> Int []
 //     println("${list.len(gimatcher.ancestors_of("a/b/c.txt"))}")
 // ```
 pub fn ancestors_of(path: Str) -> [Str] []
-    todo("gitignore-nv.gimatcher.ancestors_of")
+    var out: [Str] = []
+    let n = str.len(path)
+    for i in 0..n
+        if str.byte_at_or(path, i, 0) == '/' and i > 0
+            list.push(out, str.slice(path, 0, i))
+    out
 
 // A path expressed relative to a base directory, or `None` when it is
 // not under that base.
@@ -228,7 +226,13 @@ pub fn ancestors_of(path: Str) -> [Str] []
 //         None       => println("not under that base")
 // ```
 pub fn under_base(base: Str, path: Str) -> ?Str []
-    todo("gitignore-nv.gimatcher.under_base")
+    if base == ""
+        if path == ""
+            return None
+        return Some(path)
+    if str.starts_with(path, base + "/") and str.len(path) > str.len(base) + 1
+        return Some(str.slice(path, str.len(base) + 1, str.len(path)))
+    None
 
 // The options this matcher hands to every rule it evaluates.
 //
@@ -243,7 +247,7 @@ pub fn under_base(base: Str, path: Str) -> ?Str []
 //     println("${gimatcher.options_of(gimatcher.empty()).literal_leading_dot}")
 // ```
 pub fn options_of(m: GiMatcher) -> glob.Options []
-    todo("gitignore-nv.gimatcher.options_of")
+    m.options
 
 // Every rule in the stack that matches a path, in precedence order,
 // highest-precedence source first and within a source in file order.
@@ -262,4 +266,32 @@ pub fn options_of(m: GiMatcher) -> glob.Options []
 //     println("${list.len(gimatcher.matching_rules(m, "keep.log", false))}")
 // ```
 pub fn matching_rules(m: GiMatcher, path: Str, is_dir: Bool) -> [gipattern.GiPattern] []
-    todo("gitignore-nv.gimatcher.matching_rules")
+    var out: [gipattern.GiPattern] = []
+    for source in m.sources
+        if let Some(rel) = under_base(source.base, path)
+            list.append(out, list.filter(source.patterns,
+                                         p => gipattern.matches(p, rel, is_dir, m.options)))
+    out
+
+// The index of the source that decided `path` alone, and its decision;
+// `-1` and `GiUnmatched` when none did.
+fn decided_alone(m: GiMatcher, path: Str, is_dir: Bool) -> (Int, gilist.GiDecision)
+    for i in 0..m.sources.len()
+        let d = gilist.decide(m.sources[i], path, is_dir, m.options)
+        if gilist.is_decided(d)
+            return (i, d)
+    (-1, GiUnmatched)
+
+// The same, with the ancestors first: the first ignored ancestor
+// decides for everything under it.
+fn decided(m: GiMatcher, path: Str, is_dir: Bool) -> (Int, gilist.GiDecision)
+    for dir in ancestors_of(path)
+        let (at, d) = decided_alone(m, dir, true)
+        if is_ignoring(d)
+            return (at, d)
+    decided_alone(m, path, is_dir)
+
+fn is_ignoring(d: gilist.GiDecision) -> Bool
+    match d
+        GiIgnored(_) => true
+        _            => false

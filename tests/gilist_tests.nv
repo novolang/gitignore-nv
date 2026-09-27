@@ -1,10 +1,8 @@
 // gilist_tests.nv — one file, its base directory, and last-match-wins.
 //
-// RED ON PURPOSE: every assertion reaches `not implemented:
-// gitignore-nv.gilist.<fn>`.  What is asserted is that the last
-// matching line decides, that a nested file means nothing outside its
-// own subtree, and that a re-inclusion is a decision rather than a
-// shrug.
+// What is asserted is that the last matching line decides, that a
+// nested file means nothing outside its own subtree, and that a
+// re-inclusion is a decision rather than a shrug.
 
 use std.test
 use gilist
@@ -109,3 +107,24 @@ fn test_a_file_can_say_whether_a_subtree_is_worth_opening() [io]
 
     test.case("and one nothing in this file can reach")
     test.assert(not gilist.may_contain_match(l, "docs", o))
+
+@test
+fn test_a_base_is_read_without_its_dots_and_slashes() [io]
+    test.assert(gilist.parse(".", "*.o\n").base == "")
+    test.assert(gilist.parse("./docs/", "*.o\n").base == "docs")
+    test.assert(gilist.parse("/docs/api", "*.o\n").base == "docs/api")
+    test.assert(gilist.of(".", [gipattern.parse("*.tmp")]).base == "")
+    test.case("the root itself is not inside any file's frame")
+    let o = gipattern.options()
+    test.assert(gilist.decision_name(gilist.decide(gilist.parse("", "*\n"), "", true, o)) == "unmatched")
+
+@test
+fn test_whether_a_subtree_is_worth_opening_depends_on_where_the_file_is() [io]
+    let o = gipattern.options()
+    test.case("a file with no rules reaches nothing")
+    test.assert(not gilist.may_contain_match(gilist.parse("", "# only a comment\n"), "src", o))
+    test.case("a file below the directory applies inside it")
+    test.assert(gilist.may_contain_match(gilist.parse("docs/api", "*.o\n"), "docs", o))
+    test.assert(gilist.may_contain_match(gilist.parse("docs", "/x\n"), "", o))
+    test.case("and a file beside it does not")
+    test.assert(not gilist.may_contain_match(gilist.parse("docs", "*.o\n"), "src", o))
