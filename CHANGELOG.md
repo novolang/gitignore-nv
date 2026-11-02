@@ -5,6 +5,10 @@ All notable changes to gitignore-nv are recorded here. The format is
 package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the pre-1.0 rule that a breaking change bumps the MINOR number.
 
+## 0.1.1 — 2026-11-02
+
+The dependency on glob-nv is raised to ^0.1.5, whose newest release builds without warnings; 0.1.0 resolved an older release that warned.  No signature and no behaviour changed.
+
 ## 0.1.0 — 2026-09-27
 
 The first implementation of the interface published as 0.0.1 and

@@ -1,6 +1,6 @@
 [package]
 name        = "gitignore-nv"
-version     = "0.1.0"
+version     = "0.1.1"
 description = "gitignore(5) semantics as a matcher value: the pattern grammar with negation, anchoring, directory-only rules, `**`, character classes and escaping, several files each with its own base directory, and the precedence that decides between them — answered over a path the caller hands in, with no directory ever opened."
 license     = "Apache-2.0"
 
@@ -44,4 +44,4 @@ novo        = ">= 0.13.0"
 # `gipattern.glob_options` show exactly what is handed down, so the
 # translation is inspectable rather than folded into a matcher nobody
 # can debug.
-glob-nv = "^0.1.4"
+glob-nv = "^0.1.5"
