@@ -20,7 +20,7 @@ category    = "tooling"
 tags        = ["gitignore", "ignore", "pathspec", "git", "pattern", "matcher", "exclude", "tooling"]
 repository  = "https://github.com/novolang/gitignore-nv"
 maintainers = ["novo-lang"]
-novo        = ">= 0.13.0"
+novo        = ">= 0.23.0"
 
 # A library: no `main`, so `novo pkg build` type-checks and
 # effect-checks every module under `src/` and writes no binary.

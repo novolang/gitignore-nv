@@ -9,6 +9,8 @@ with the pre-1.0 rule that a breaking change bumps the MINOR number.
 
 The dependency on glob-nv is raised to ^0.1.5, whose newest release builds without warnings; 0.1.0 resolved an older release that warned.  No signature and no behaviour changed.
 
+This release requires novo 0.23.0 or later.
+
 ## 0.1.0 — 2026-09-27
 
 The first implementation of the interface published as 0.0.1 and
